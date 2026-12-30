@@ -20,13 +20,17 @@ class QueryRequest(BaseModel):
 class SourceItem(BaseModel):
     file: str = Field(..., description="来源文件名")
     snippet: str = Field(..., description="命中的原文片段（前 150 字）")
-    distance: float = Field(..., description="向量距离，越小越相关")
+    distance: float | None = Field(None, description="向量距离，越小越相关；仅 BM25 命中时为 null")
+    bm25: float | None = Field(None, description="BM25 分值，越高越相关；仅向量命中时为 null")
+    fused_score: float | None = Field(None, description="RRF 融合分数，hybrid 模式下用于排序")
+    retriever: str = Field(..., description="命中来源：vector / bm25 / vector+bm25")
 
 
 class QueryResponse(BaseModel):
     question: str
     answer: str
     sources: list[SourceItem]
+    retrieval_mode: str
     latency_ms: float
 
 
