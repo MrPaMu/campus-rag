@@ -215,6 +215,10 @@ docker build -t campus-rag:0.3 .
 docker run --rm -p 8000:8000 --env-file .env campus-rag:0.3
 
 curl http://127.0.0.1:8000/health
+
+curl -X POST http://127.0.0.1:8000/query \
+  -H "Content-Type: application/json" \
+  -d '{"question":"考试作弊会受到什么处理？"}'
 ```
 
 镜像内的取舍：
@@ -226,13 +230,27 @@ curl http://127.0.0.1:8000/health
 | `.env` 不 COPY，运行时 `--env-file` | 密钥不进镜像层，也不进 `docker history` |
 | `HEALTHCHECK` 打 `/health` | 容器编排里能区分"进程活着"和"服务可用" |
 
-> 本机未安装 Docker Desktop，`Dockerfile` 未做实际构建验证；FastAPI 接口已在本地 uvicorn 下完整跑通。
+> 本机实测（Docker Desktop 29.10.2 + WSL2，D 盘安装）：
+>
+> | 项目 | 结果 |
+> | --- | --- |
+> | `docker build` | 成功，镜像 `campus-rag:0.3`，**2.91 GB** |
+> | 容器启动 → `/health` 可用 | 约 **10 s**（服务内预热 6.6 s，比本地 uvicorn 的 17.7 s 更快，因为模型已在构建期落盘）|
+> | `POST /query` 端到端 | **939.6 ms**，回答与本地一致，distance 0.5646 / 0.6305 / 0.7865 |
+> | 段耗时 | torch（CPU 源）约 200 MB，依赖安装 82 s，模型预下载 27 s |
 
-### 第五个环境坑（本周新增）
+### 第五个环境坑
 
 | 现象 | 根因 | 处理 |
 | --- | --- | --- |
 | uvicorn 启动卡在 `Waiting for application startup` | 模型已缓存，但 `HuggingFaceEmbeddings` 仍会联网校验版本，镜像返回 429 后进入退避重试（53 s 起，最多 5 次） | 检测到本地已有模型缓存时设 `HF_HUB_OFFLINE=1`，直接读缓存 |
+
+### 第六、七个环境坑（Docker 相关）
+
+| 现象 | 根因 | 处理 |
+| --- | --- | --- |
+| `docker build` 报 `registry-1.docker.io` 连不上 | 国内直连 Docker Hub 超时，且失败时会先尝试 IPv6 | 在 `~/.docker/daemon.json` 增加 `registry-mirrors`（本机用 `docker.m.daocloud.io` 等），重启引擎生效 |
+| `docker` 命令突然连不上 `dockerDesktopLinuxEngine` | Docker Desktop 的 WSL 发行版 `docker-desktop` 被停掉，只有 GUI 起来但 VM 没启动 | `wsl -d docker-desktop -- uname -m` 手动拉起发行版，再等引擎就绪；把「拉起 → 等引擎 → build」串成一条命令执行 |
 
 ---
 
